@@ -1,0 +1,150 @@
+#include "relay_core.hpp"
+
+#include <algorithm>
+#include <queue>
+#include <cstdlib>
+
+namespace relay {
+
+namespace {
+// Neighbour order required by the manual: up, right, down, left.
+const int dRow[4] = {-1, 0, 1, 0};
+const int dCol[4] = {0, 1, 0, -1};
+
+bool sameRowCol(Cell a, Cell b) { return a.row == b.row && a.col == b.col; }
+} // namespace
+
+// ------------------------------------------------------------- helpers ----
+const char* robotName(int robot) {
+    switch (robot) {
+        case Engineer: return "Engineer";
+        case Scout: return "Scout";
+        default: return "Runner";
+    }
+}
+
+Cell startOf(const Level& level, int robot) {
+    switch (robot) {
+        case Engineer: return level.engineer;
+        case Scout: return level.scout;
+        default: return level.runner;
+    }
+}
+
+std::vector<Plans::Command>& commandsOf(Plans& plans, int robot) {
+    return robot == Engineer ? plans.engineer : robot == Scout ? plans.scout : plans.runner;
+}
+
+const std::vector<Plans::Command>& commandsOf(const Plans& plans, int robot) {
+    return robot == Engineer ? plans.engineer : robot == Scout ? plans.scout : plans.runner;
+}
+
+std::string cellName(Cell c) {
+    return std::string(1, static_cast<char>('A' + c.col)) + std::to_string(c.row + 1);
+}
+
+std::string commandText(const Plans::Command& c) { return c ? cellName(*c) : "Wait"; }
+
+int rowCount(const Level& level) { return static_cast<int>(level.terrain.size()); }
+int colCount(const Level& level) {
+    return level.terrain.empty() ? 0 : static_cast<int>(level.terrain[0].size());
+}
+bool inBounds(const Level& level, Cell c) {
+    return c.row >= 0 && c.row < rowCount(level) && c.col >= 0 && c.col < colCount(level);
+}
+bool isWall(const Level& level, Cell c) {
+    return !inBounds(level, c) || level.terrain[c.row][c.col] == '#';
+}
+
+// ---------------------------------------------------------------- BFS -----
+std::vector<std::vector<int>> distanceGrid(const Level& level, Cell start,
+                                           std::optional<Cell> blocked) {
+    std::vector<std::vector<int>> dist(rowCount(level),
+                                       std::vector<int>(colCount(level), -1));
+    if (isWall(level, start) || (blocked && sameRowCol(*blocked, start))) return dist;
+    std::queue<Cell> frontier;
+    dist[start.row][start.col] = 0; // mark visited when enqueuing
+    frontier.push(start);
+    while (!frontier.empty()) {
+        Cell cur = frontier.front();
+        frontier.pop();
+        for (int d = 0; d < 4; ++d) {
+            Cell next{cur.row + dRow[d], cur.col + dCol[d]};
+            if (isWall(level, next) || (blocked && sameRowCol(*blocked, next))) continue;
+            if (dist[next.row][next.col] != -1) continue;
+            dist[next.row][next.col] = dist[cur.row][cur.col] + 1;
+            frontier.push(next);
+        }
+    }
+    return dist;
+}
+
+std::vector<Cell> reachableCells(const Level& level, Cell start, std::optional<Cell> blocked) {
+    auto dist = distanceGrid(level, start, blocked);
+    std::vector<Cell> cells;
+    for (int r = 0; r < rowCount(level); ++r)
+        for (int c = 0; c < colCount(level); ++c)
+            if (dist[r][c] >= 0) cells.push_back({r, c});
+    return cells;
+}
+
+std::optional<std::vector<Cell>> findPath(const Level& level, Cell start, Cell goal,
+                                          std::optional<Cell> blocked) {
+    if (isWall(level, start) || isWall(level, goal)) return std::nullopt;
+    if (blocked && (sameRowCol(*blocked, start) || sameRowCol(*blocked, goal))) return std::nullopt;
+    if (start == goal) return std::vector<Cell>{};
+
+    const int R = rowCount(level), C = colCount(level);
+    std::vector<std::vector<bool>> visited(R, std::vector<bool>(C, false));
+    std::vector<std::vector<Cell>> parent(R, std::vector<Cell>(C, Cell{-1, -1}));
+    std::queue<Cell> frontier;
+    visited[start.row][start.col] = true;
+    frontier.push(start);
+
+    bool found = false;
+    while (!frontier.empty() && !found) {
+        Cell cur = frontier.front();
+        frontier.pop();
+        for (int d = 0; d < 4; ++d) {
+            Cell next{cur.row + dRow[d], cur.col + dCol[d]};
+            if (isWall(level, next) || (blocked && sameRowCol(*blocked, next))) continue;
+            if (visited[next.row][next.col]) continue;
+            visited[next.row][next.col] = true;
+            parent[next.row][next.col] = cur;
+            if (next == goal) { found = true; break; }
+            frontier.push(next);
+        }
+    }
+    if (!found) return std::nullopt;
+
+    std::vector<Cell> path;
+    for (Cell at = goal; !(at == start); at = parent[at.row][at.col]) path.push_back(at);
+    std::reverse(path.begin(), path.end()); // start tile is omitted
+    return path;
+}
+
+// ----------------------------------------------------------- planning -----
+Cell plannedEnd(const Level& level, const Plans& plans, int robot) {
+    Cell end = startOf(level, robot);
+    for (const auto& cmd : commandsOf(plans, robot))
+        if (cmd) end = *cmd;
+    return end;
+}
+
+PlanResult appendRoute(const Level& level, Plans& plans, int robot, Cell destination) {
+    if (!inBounds(level, destination)) return {false, 0, "Rejected: target is outside the board"};
+    if (isWall(level, destination)) return {false, 0, cellName(destination) + " is a wall - plan unchanged"};
+    Cell from = plannedEnd(level, plans, robot);
+    auto path = findPath(level, from, destination);
+    if (!path) return {false, 0, cellName(destination) + " is unreachable - plan unchanged"};
+    for (Cell step : *path) commandsOf(plans, robot).push_back(step);
+    return {true, static_cast<int>(path->size()),
+            path->empty() ? "Already at " + cellName(destination) + " (0 moves added)"
+                          : std::string(robotName(robot)) + ": +" + std::to_string(path->size()) +
+                                " move(s) to " + cellName(destination)};
+}
+
+void appendWait(Plans& plans, int robot) { commandsOf(plans, robot).push_back(std::nullopt); }
+void clearPlan(Plans& plans, int robot) { commandsOf(plans, robot).clear(); }
+
+} // namespace relay
