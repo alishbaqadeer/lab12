@@ -4,6 +4,7 @@
 // Task 2: FIFO command queues and command execution.
 // Task 3: one simulation tick (stepTick) with cart, deadline and trace output.
 // Task 5: seeded 7 x 7 maze carved with an iterative randomized DFS.
+// Task 6: objective placement and winning-replay verification.
 
 #include "relay_support.hpp"
 
@@ -107,5 +108,21 @@ struct MazeStats {
 };
 // 7 x 7 maze carved with an iterative randomized DFS using the caller's RNG.
 std::vector<std::string> carveMaze(std::mt19937& rng, MazeStats& stats);
+
+// ---------------------------------------------------------------- Task 6 --
+struct GeneratedLevel {
+    bool ok = false;
+    Level level{};
+    Plans plans;              // the winning replay found by validateReplay()
+    int attempts = 0;         // accepted attempt number (or total tried on failure)
+    int deliveryTick = 0;
+    unsigned seed = 0;
+    MazeStats stats;
+    std::string message;
+};
+// forceReject makes every replay count as rejected (tests the exhaustion branch).
+GeneratedLevel generateLevel(unsigned seed, bool forceReject = false, int maxAttempts = 100);
+
+std::string levelToText(const Level& level); // ASCII picture for console output
 
 } // namespace relay

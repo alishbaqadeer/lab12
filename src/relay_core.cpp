@@ -335,4 +335,127 @@ std::vector<std::string> carveMaze(std::mt19937& rng, MazeStats& stats) {
     return grid;
 }
 
+// ------------------------------------------------ Task 6: generator -----
+GeneratedLevel generateLevel(unsigned seed, bool forceReject, int maxAttempts) {
+    GeneratedLevel out;
+    out.seed = seed;
+    std::mt19937 rng(seed); // one generator reused across attempts
+
+    Simulation trial; // separate instance: the player's board is never touched
+    ReplayHooks hooks;
+    hooks.start = [&](const Level& lvl, const Plans& plans) {
+        trial.load(lvl);
+        trial.start(plans);
+    };
+    hooks.step = [&]() { return trial.stepTick(); };
+
+    int attempts = 0;
+    while (attempts < maxAttempts) {
+        MazeStats stats;
+        std::vector<std::string> grid = carveMaze(rng, stats);
+        if (!stats.ok()) { ++attempts; continue; }
+
+        Level lvl{};
+        lvl.terrain = grid;
+
+        std::vector<Cell> rooms;
+        for (int r = 1; r < 7; r += 2)
+            for (int c = 1; c < 7; c += 2) rooms.push_back({r, c});
+        std::uniform_int_distribution<int> pickRoom(0, static_cast<int>(rooms.size()) - 1);
+        const Cell start = rooms[pickRoom(rng)];
+
+        // Farthest floor tile; scanning row-major with a strict '>' keeps the
+        // smallest row, then smallest column on ties.
+        auto dist = distanceGrid(lvl, start);
+        Cell farthest = start;
+        int best = -1;
+        for (int r = 0; r < 7; ++r)
+            for (int c = 0; c < 7; ++c)
+                if (dist[r][c] > best) { best = dist[r][c]; farthest = {r, c}; }
+
+        auto toFar = findPath(lvl, start, farthest);
+        std::vector<Cell> route{start};
+        if (toFar) route.insert(route.end(), toFar->begin(), toFar->end());
+        if (route.size() < 2) { ++attempts; continue; }
+
+        const Cell parking = route.back();
+        const Cell exitTile = route[route.size() - 2];
+        route.pop_back(); // remove the parking tile
+        const int L = static_cast<int>(route.size()) - 1; // moves from start to exit
+        if (L < 4) { ++attempts; continue; }
+
+        lvl.runner = start;
+        lvl.exit = exitTile;
+        lvl.cartParking = parking;
+        lvl.gate = route[L / 2];
+        lvl.core = route[L / 2 + 1];
+
+        // With the gate blocked the core must be unreachable.
+        std::vector<Cell> reach = reachableCells(lvl, start, lvl.gate);
+        if (std::find(reach.begin(), reach.end(), lvl.core) != reach.end()) { ++attempts; continue; }
+
+        const int before = attempts;
+        for (const SupportPlacement& p : supportPlacements(reach, route)) {
+            if (attempts >= maxAttempts) break;
+            auto engineerPath = findPath(lvl, p.engineer, p.plate, lvl.gate);
+            auto scoutPath = findPath(lvl, p.scout, p.switchTile, lvl.gate);
+            if (!engineerPath || !scoutPath) continue; // placement missing a route
+
+            lvl.engineer = p.engineer;
+            lvl.plate = p.plate;
+            lvl.scout = p.scout;
+            lvl.switchTile = p.switchTile;
+
+            Plans direct;
+            for (Cell c : *engineerPath) direct.engineer.push_back(c);
+            for (Cell c : *scoutPath) direct.scout.push_back(c);
+            for (size_t i = 1; i < route.size(); ++i) direct.runner.push_back(route[i]);
+
+            ++attempts;
+            auto win = validateReplay(lvl, direct, hooks);
+            if (forceReject) win.reset(); // test hook for the exhaustion branch
+            if (win) {
+                out.ok = true;
+                out.level = lvl;
+                out.plans = win->plans;
+                out.deliveryTick = win->deliveryTick;
+                out.attempts = attempts;
+                out.stats = stats;
+                out.message = "Seed " + std::to_string(seed) + " accepted on attempt " +
+                              std::to_string(attempts) + ", delivery on tick " +
+                              std::to_string(win->deliveryTick);
+                return out;
+            }
+        }
+        if (attempts == before) ++attempts; // maze offered no usable placement
+    }
+
+    out.attempts = attempts;
+    out.message = "Could not build a winnable map in " + std::to_string(maxAttempts) +
+                  " attempts - the fixed map is still available";
+    return out;
+}
+
+std::string levelToText(const Level& level) {
+    std::ostringstream out;
+    for (int r = 0; r < rowCount(level); ++r) {
+        for (int c = 0; c < colCount(level); ++c) {
+            Cell cell{r, c};
+            char ch = level.terrain[r][c] == '#' ? '#' : '.';
+            if (cell == level.gate) ch = 'G';
+            else if (cell == level.plate) ch = 'P';
+            else if (cell == level.switchTile) ch = 'W';
+            else if (cell == level.core) ch = 'C';
+            else if (cell == level.exit) ch = 'X';
+            else if (cell == level.cartParking) ch = 'K';
+            if (cell == level.engineer) ch = 'e';
+            else if (cell == level.scout) ch = 's';
+            else if (cell == level.runner) ch = 'r';
+            out << ch;
+        }
+        out << '\n';
+    }
+    return out.str();
+}
+
 } // namespace relay
