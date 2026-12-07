@@ -1,8 +1,4 @@
-// Core Relay - Task 8: plan routes with the mouse.
-// Click a robot to select it, then click a destination tile to append a BFS route
-// from its planned endpoint. Wait adds one idle tick; Clear Plan empties only the
-// selected robot's list. Playback controls arrive in Task 9; for now Space steps
-// the current plan one tick (plans lock until R resets) so you can test what you built.
+// Core Relay - raylib front end. All mission rules live in relay_core.
 #include "raylib.h"
 #include "relay_core.hpp"
 
@@ -14,6 +10,8 @@ using namespace relay;
 
 namespace {
 
+enum class Mode { Planning, Running, Paused, Ended };
+
 const Color robotColor[robotCount] = {{40, 110, 220, 255}, {40, 160, 90, 255}, {235, 130, 30, 255}};
 const char robotLetter[robotCount] = {'E', 'S', 'R'};
 
@@ -22,13 +20,17 @@ constexpr int panelX = 710;
 
 struct App {
     Level level = trainingLevel();
-    Plans plans;                          // the editable command lists
+    Plans plans;
     Simulation sim{trainingLevel()};
-    int selected = -1;                    // -1 = nobody selected
+    Mode mode = Mode::Planning;
+    float accum = 0.0f;
+    int selected = -1;
+    std::string message = "Click a robot, then click a destination tile.";
     std::string mapLabel = "Fixed training map";
     std::string seedText = "42";
     bool seedFocus = false;
-    std::string message = "Click a robot, then click a destination tile.";
+    bool generated = false;
+    GeneratedLevel gen;
 
     int tileSize() const {
         return std::max(20, std::min(96, boardMax / std::max(rowCount(level), colCount(level))));
@@ -41,43 +43,72 @@ struct App {
         const int t = tileSize();
         return {(float)(boardX + c.col * t), (float)(boardY + c.row * t), (float)t, (float)t};
     }
-    bool editable() const { return sim.tick == 0; }
+    bool editable() const { return mode == Mode::Planning && sim.tick == 0; }
 
     void loadLevel(const Level& lvl, const std::string& label) {
         level = lvl;
-        plans = Plans{};                  // switching levels clears the old plans
-        selected = -1;
+        plans = Plans{};           // switching levels clears the old plans
         sim.load(level);
+        mode = Mode::Planning;
+        accum = 0.0f;
+        selected = -1;
         mapLabel = label;
     }
     void loadFixed() {
+        generated = false;
         loadLevel(trainingLevel(), "Fixed training map");
-        message = "Fixed map loaded. Plans cleared.";
+        message = "Fixed map loaded.";
     }
     void loadGenerated() {
-        const unsigned seed = seedText.empty() ? 0u : (unsigned)std::stoul(seedText);
+        unsigned seed = seedText.empty() ? 0u : (unsigned)std::stoul(seedText);
         GeneratedLevel g = generateLevel(seed);
         if (!g.ok) { message = g.message; return; }
-        loadLevel(g.level, "Generated map, seed " + std::to_string(seed) + ", attempt " + std::to_string(g.attempts));
-        message = g.message + ". Plans cleared.";
+        gen = g;
+        generated = true;
+        loadLevel(g.level, "Generated map, seed " + std::to_string(seed) + ", attempt " +
+                               std::to_string(g.attempts));
+        message = g.message;
     }
-
-    // Temporary test aid until Task 9 adds the real controls.
-    void previewStep() {
-        if (sim.tick == 0) sim.start(plans);
+    void reset() {
+        sim.load(level);           // initial state, tick 0, history cleared; plans untouched
+        mode = Mode::Planning;
+        accum = 0.0f;
+        message = "Reset. Plans kept - edit them or press Run.";
+    }
+    void afterTick() {
+        if (sim.outcome != ReplayResult::Running) {
+            mode = Mode::Ended;
+            message = sim.outcome == ReplayResult::Delivered ? "Mission won!" : "Mission failed - Reset, edit the plan, try again.";
+        }
+    }
+    void run() {
+        if (mode == Mode::Planning) { sim.start(plans); mode = Mode::Running; }
+        else if (mode == Mode::Paused) mode = Mode::Running;
+    }
+    void pause() { if (mode == Mode::Running) mode = Mode::Paused; }
+    void step() {
+        if (mode == Mode::Planning) sim.start(plans);
+        else if (mode != Mode::Paused) return;
         sim.stepTick();
+        mode = Mode::Paused;
+        afterTick();
     }
-    void previewReset() { sim.load(level); message = "Reset. Plans kept."; }
+    void update(float dt) {
+        if (mode != Mode::Running) return;
+        accum += dt;
+        while (accum >= 0.5f && mode == Mode::Running) {
+            sim.stepTick();
+            accum -= 0.5f;
+            afterTick();
+        }
+    }
 
     void clickBoard(Vector2 m, bool shift) {
         const Rectangle b = boardRect();
-        if (!CheckCollisionPointRec(m, b)) return;        // ignore clicks outside the board
-        // Subtract the board origin, divide by the tile size, round down.
+        if (!CheckCollisionPointRec(m, b)) return;          // ignore clicks outside the board
         const int t = tileSize();
-        const Cell c{(int)std::floor((m.y - b.y) / t), (int)std::floor((m.x - b.x) / t)};
-
-        if (!editable()) { message = "Plans are locked after the first tick - press R to reset."; return; }
-
+        Cell c{(int)std::floor((m.y - b.y) / t), (int)std::floor((m.x - b.x) / t)};
+        if (!editable()) { message = "Plans are locked during a run - press Reset to edit."; return; }
         // Clicking a robot selects it (unless it is already selected, or Shift is held).
         if (!shift)
             for (int r = 0; r < robotCount; ++r)
@@ -87,7 +118,7 @@ struct App {
                     return;
                 }
         if (selected < 0) { message = "Select a robot first."; return; }
-        message = appendRoute(level, plans, selected, c).message;   // rejected targets leave the plan alone
+        message = appendRoute(level, plans, selected, c).message;
     }
 };
 
@@ -103,7 +134,6 @@ void drawBoard(const App& app) {
     const Level& L = app.level;
     const Simulation& S = app.sim;
     const int t = app.tileSize();
-
     for (int c = 0; c < colCount(L); ++c)
         DrawText(std::string(1, (char)('A' + c)).c_str(), boardX + c * t + t / 2 - 5, boardY - 22, 18, DARKGRAY);
     for (int r = 0; r < rowCount(L); ++r)
@@ -111,9 +141,9 @@ void drawBoard(const App& app) {
 
     for (int r = 0; r < rowCount(L); ++r)
         for (int c = 0; c < colCount(L); ++c) {
-            const Cell cell{r, c};
-            const Rectangle rect = app.tileRect(cell);
-            const Rectangle inner{rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2};
+            Cell cell{r, c};
+            Rectangle rect = app.tileRect(cell);
+            Rectangle inner{rect.x + 1, rect.y + 1, rect.width - 2, rect.height - 2};
             if (isWall(L, cell)) { DrawRectangleRec(inner, DARKGRAY); continue; }
             Color fill{225, 225, 220, 255};
             const char* tag = nullptr;
@@ -131,82 +161,110 @@ void drawBoard(const App& app) {
                 DrawCircle((int)(rect.x + t / 2), (int)(rect.y + t * 0.72f), t * 0.14f, GOLD);
         }
 
-    // Planned routes: numbered dots in each robot's colour, bigger for the selected robot.
+    // planned routes
     for (int r = 0; r < robotCount; ++r) {
-        int step = 0;
+        int idx = 0;
         for (const auto& cmd : commandsOf(app.plans, r)) {
             if (!cmd) continue;
-            ++step;
-            const Rectangle rc = app.tileRect(*cmd);
+            ++idx;
+            Rectangle rc = app.tileRect(*cmd);
             Color col = robotColor[r];
             col.a = (r == app.selected) ? 255 : 120;
-            const int dx = (int)(rc.x + rc.width / 2 + (r - 1) * 14), dy = (int)(rc.y + rc.height - 14);
-            DrawCircle(dx, dy, r == app.selected ? 10.0f : 7.0f, col);
-            DrawText(std::to_string(step).c_str(), dx - 4, dy - 6, 12, WHITE);
+            DrawCircle((int)(rc.x + rc.width / 2 + (r - 1) * 14), (int)(rc.y + rc.height - 14), r == app.selected ? 10.0f : 7.0f, col);
+            DrawText(std::to_string(idx).c_str(), (int)(rc.x + rc.width / 2 + (r - 1) * 14) - 4, (int)(rc.y + rc.height - 20), 12, WHITE);
         }
     }
 
-    const Rectangle cr = app.tileRect(S.cart);
-    DrawRectangle((int)cr.x + t / 4, (int)cr.y + t / 3, t / 2, t / 3, S.cartFrozen ? Color{90, 90, 200, 255} : Color{120, 120, 120, 255});
-    DrawText(S.cartFrozen ? "CART frozen" : "CART moving", (int)cr.x + 4, (int)cr.y + t - 16, 12, BLACK);
-
+    // cart
+    {
+        Rectangle rc = app.tileRect(S.cart);
+        DrawRectangle((int)rc.x + t / 4, (int)rc.y + t / 3, t / 2, t / 3, S.cartFrozen ? Color{90, 90, 200, 255} : Color{120, 120, 120, 255});
+        DrawText(S.cartFrozen ? "CART (frozen)" : "CART", (int)rc.x + 4, (int)rc.y + t - 16, 12, BLACK);
+    }
+    // robots
     for (int r = 0; r < robotCount; ++r) {
-        const Rectangle rc = app.tileRect(S.pos[r]);
+        Rectangle rc = app.tileRect(S.pos[r]);
         const int cx = (int)(rc.x + rc.width / 2), cy = (int)(rc.y + rc.height / 2);
         DrawCircle(cx, cy, t * 0.28f, robotColor[r]);
         const char s[2] = {robotLetter[r], 0};
         DrawText(s, cx - 7, cy - 11, 22, WHITE);
         if (r == Runner && S.hasCore) DrawCircleLines(cx, cy, t * 0.28f + 4, GOLD);
-        if (r == app.selected) DrawRectangleLinesEx(rc, 4, YELLOW);   // selection highlight
+        if (r == app.selected) DrawRectangleLinesEx(rc, 4, YELLOW);
     }
+    // blocked highlight
+    for (int r = 0; r < robotCount; ++r)
+        if (S.blocked[r].blocked) DrawRectangleLinesEx(app.tileRect(S.blocked[r].dest), 5, RED);
 }
 
 void drawPanel(App& app, Vector2 m, bool clicked) {
+    const Simulation& S = app.sim;
     DrawText("Core Relay", panelX, 20, 34, DARKGRAY);
     DrawText(app.mapLabel.c_str(), panelX, 62, 18, GRAY);
 
-    const bool canEdit = app.editable() && app.selected >= 0;
-    if (button({panelX, 100, 120, 38}, "Wait", canEdit, m, clicked)) {
+    const bool planning = app.editable();
+    if (button({panelX, 100, 105, 38}, "Run", app.mode == Mode::Planning || app.mode == Mode::Paused, m, clicked)) app.run();
+    if (button({panelX + 115, 100, 105, 38}, "Pause", app.mode == Mode::Running, m, clicked)) app.pause();
+    if (button({panelX + 230, 100, 105, 38}, "Step", app.mode == Mode::Planning || app.mode == Mode::Paused, m, clicked)) app.step();
+    if (button({panelX + 345, 100, 105, 38}, "Reset", true, m, clicked)) app.reset();
+
+    if (button({panelX, 148, 105, 38}, "Wait", planning && app.selected >= 0, m, clicked)) {
         appendWait(app.plans, app.selected);
         app.message = std::string(robotName(app.selected)) + ": Wait added.";
     }
-    if (button({panelX + 130, 100, 160, 38}, "Clear Plan", canEdit, m, clicked)) {
-        clearPlan(app.plans, app.selected);   // only the selected robot's list
+    if (button({panelX + 115, 148, 135, 38}, "Clear Plan", planning && app.selected >= 0, m, clicked)) {
+        clearPlan(app.plans, app.selected);
         app.message = std::string(robotName(app.selected)) + " plan cleared.";
     }
+    if (button({panelX + 260, 148, 190, 38}, "Load Solution", planning && app.generated, m, clicked)) {
+        app.plans = app.gen.plans;
+        app.message = "Winning replay loaded - press Run.";
+    }
 
-    if (button({panelX, 148, 120, 38}, "Fixed Map", true, m, clicked)) app.loadFixed();
-    DrawText("Seed:", panelX + 132, 158, 18, DARKGRAY);
-    const Rectangle seedBox{panelX + 190, 148, 120, 38};
+    if (button({panelX, 196, 120, 38}, "Fixed Map", true, m, clicked)) app.loadFixed();
+    DrawText("Seed:", panelX + 132, 206, 18, DARKGRAY);
+    Rectangle seedBox{panelX + 190, 196, 120, 38};
     DrawRectangleRec(seedBox, WHITE);
     DrawRectangleLinesEx(seedBox, 2, app.seedFocus ? BLUE : GRAY);
     DrawText(app.seedText.c_str(), (int)seedBox.x + 8, (int)seedBox.y + 9, 20, BLACK);
     if (clicked) app.seedFocus = CheckCollisionPointRec(m, seedBox);
-    if (button({panelX + 320, 148, 130, 38}, "Generate", true, m, clicked)) app.loadGenerated();
+    if (button({panelX + 320, 196, 130, 38}, "Generate", true, m, clicked)) app.loadGenerated();
 
-    DrawText("Command rows (one per robot)", panelX, 214, 18, DARKGRAY);
+    const char* modeText = app.mode == Mode::Planning ? "PLANNING" : app.mode == Mode::Running ? "RUNNING"
+                           : app.mode == Mode::Paused ? "PAUSED" : "ENDED";
+    DrawText(TextFormat("Tick %d / %d     %s", S.tick, tickLimit, modeText), panelX, 252, 22, BLACK);
+    const char* res = S.outcome == ReplayResult::Delivered ? "WON - core delivered" : S.outcome == ReplayResult::Failed ? "FAILED - deadline reached" : "In progress";
+    DrawText(TextFormat("Outcome: %s", res), panelX, 282, 18, S.outcome == ReplayResult::Failed ? RED : S.outcome == ReplayResult::Delivered ? DARKGREEN : DARKGRAY);
+    DrawText(TextFormat("Gate: %s    Cart: %s    Core: %s", S.gateOpen() ? "open" : "closed", S.cartFrozen ? "frozen" : "moving", S.hasCore ? "carried" : "on map"), panelX, 308, 16, DARKGRAY);
+
+    DrawText("Plans (next command highlighted)", panelX, 344, 18, DARKGRAY);
     for (int r = 0; r < robotCount; ++r) {
-        const int y = 244 + r * 36;
-        DrawRectangle(panelX, y, 450, 32, r == app.selected ? Color{255, 245, 190, 255} : Color{240, 240, 240, 255});
-        DrawCircle(panelX + 16, y + 16, 12, robotColor[r]);
+        const int y = 372 + r * 34;
+        DrawRectangle(panelX, y, 450, 30, r == app.selected ? Color{255, 245, 190, 255} : Color{240, 240, 240, 255});
+        DrawCircle(panelX + 15, y + 15, 11, robotColor[r]);
         const char s[2] = {robotLetter[r], 0};
-        DrawText(s, panelX + 11, y + 8, 16, WHITE);
+        DrawText(s, panelX + 10, y + 7, 16, WHITE);
         const auto& cmds = commandsOf(app.plans, r);
-        int x = panelX + 38;
+        const int done = app.mode == Mode::Planning ? 0 : (int)cmds.size() - (int)S.queue[r].size();
+        int x = panelX + 36;
         for (size_t i = 0; i < cmds.size(); ++i) {
-            const std::string tok = cmds[i] ? cellName(*cmds[i]) : "wait";
+            std::string tok = cmds[i] ? cellName(*cmds[i]) : "wait";
             const int w = MeasureText(tok.c_str(), 16);
-            if (x + w > panelX + 440) { DrawText("...", x, y + 8, 16, GRAY); break; }
-            DrawText(tok.c_str(), x, y + 8, 16, BLACK);
+            if (x + w > panelX + 440) { DrawText("...", x, y + 7, 16, GRAY); break; }
+            if ((int)i == done && app.mode != Mode::Planning && !S.queue[r].empty())
+                DrawRectangle(x - 3, y + 3, w + 6, 24, YELLOW);
+            DrawText(tok.c_str(), x, y + 7, 16, (int)i < done ? GRAY : BLACK);
             x += w + 12;
         }
-        if (cmds.empty()) DrawText("(empty)", x, y + 8, 16, GRAY);
+        if (cmds.empty()) DrawText("(empty)", x, y + 7, 16, GRAY);
     }
+    DrawText(TextFormat("Next:  E %s    S %s    R %s", S.nextCommandText(Engineer).c_str(), S.nextCommandText(Scout).c_str(), S.nextCommandText(Runner).c_str()), panelX, 478, 16, DARKGRAY);
 
-    DrawText("Click a robot to select it. Click a tile to add a route.", panelX, 370, 16, DARKGRAY);
-    DrawText("Shift+click picks a tile that holds another robot.", panelX, 392, 16, DARKGRAY);
-    DrawText("Test aid: Space = step the plan, R = reset (Task 9 adds real controls)", panelX, 430, 16, DARKBLUE);
-    DrawText(TextFormat("Tick %d / %d", app.sim.tick, tickLimit), panelX, 460, 18, DARKGRAY);
+    DrawText("Recent events", panelX, 508, 18, DARKGRAY);
+    const int total = (int)S.history.size();
+    for (int i = std::max(0, total - 7), row = 0; i < total; ++i, ++row) {
+        const bool isBlock = S.history[i].find("blocked") != std::string::npos;
+        DrawText(S.history[i].c_str(), panelX, 534 + row * 20, 14, isBlock ? RED : DARKGRAY);
+    }
     DrawText(app.message.c_str(), 50, 690, 18, DARKBLUE);
 }
 
@@ -226,11 +284,12 @@ int main() {
                 if (ch >= '0' && ch <= '9' && app.seedText.size() < 9) app.seedText.push_back((char)ch);
             if (IsKeyPressed(KEY_BACKSPACE) && !app.seedText.empty()) app.seedText.pop_back();
             if (IsKeyPressed(KEY_ENTER)) app.loadGenerated();
-        } else {
-            if (IsKeyPressed(KEY_SPACE)) app.previewStep();
-            if (IsKeyPressed(KEY_R)) app.previewReset();
+        }
+        if (IsKeyPressed(KEY_SPACE) && !app.seedFocus) {
+            if (app.mode == Mode::Running) app.pause(); else app.run();
         }
         if (clicked) app.clickBoard(m, IsKeyDown(KEY_LEFT_SHIFT) || IsKeyDown(KEY_RIGHT_SHIFT));
+        app.update(GetFrameTime());
 
         BeginDrawing();
         ClearBackground(RAYWHITE);
