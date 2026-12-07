@@ -147,4 +147,102 @@ PlanResult appendRoute(const Level& level, Plans& plans, int robot, Cell destina
 void appendWait(Plans& plans, int robot) { commandsOf(plans, robot).push_back(std::nullopt); }
 void clearPlan(Plans& plans, int robot) { commandsOf(plans, robot).clear(); }
 
+// --------------------------------------------------------- simulation -----
+void Simulation::load(const Level& initial) {
+    level = initial;
+    reset();
+}
+
+void Simulation::reset() {
+    for (int r = 0; r < robotCount; ++r) {
+        pos[r] = startOf(level, r);
+        queue[r].clear();
+        blocked[r] = BlockInfo{};
+    }
+    cart = level.cartParking;
+    cartFrozen = false;
+    hasCore = false;
+    tick = 0;
+    outcome = ReplayResult::Running;
+    tickLines.clear();
+    history.clear();
+}
+
+void Simulation::start(const Plans& plans) {
+    reset();
+    for (int r = 0; r < robotCount; ++r)
+        for (const auto& cmd : commandsOf(plans, r)) queue[r].push_back(cmd);
+}
+
+std::string Simulation::nextCommandText(int robot) const {
+    if (queue[robot].empty()) return "-";
+    return commandText(queue[robot].front());
+}
+
+void Simulation::note(const std::string& text, bool keepInHistory) {
+    tickLines.push_back(text);
+    if (keepInHistory) history.push_back("Tick " + std::to_string(tick) + " | " + text);
+}
+
+std::string Simulation::blockReason(int robot, Cell dest) const {
+    if (std::abs(dest.row - pos[robot].row) + std::abs(dest.col - pos[robot].col) != 1)
+        return "not adjacent";
+    if (!inBounds(level, dest)) return "out of bounds";
+    if (isWall(level, dest)) return "wall";
+    if (dest == level.gate && !gateOpen()) return "closed gate";
+    for (int other = 0; other < robotCount; ++other)
+        if (other != robot && pos[other] == dest)
+            return std::string("occupied by ") + robotName(other);
+    if (cart == dest) return "occupied by cart";
+    return "";
+}
+
+void Simulation::actRobot(int robot) {
+    const std::string name = robotName(robot);
+    auto& q = queue[robot];
+    if (q.empty()) {
+        note(name + " idle at " + cellName(pos[robot]), false);
+        return;
+    }
+    Plans::Command cmd = q.front();
+    if (!cmd) {
+        q.pop_front();
+        note(name + " waits at " + cellName(pos[robot]));
+        return;
+    }
+    const Cell dest = *cmd;
+    const std::string reason = blockReason(robot, dest);
+    if (!reason.empty()) {
+        blocked[robot] = {true, dest, reason};
+        note(name + " at " + cellName(pos[robot]) + " | " + cellName(dest) + " blocked by " +
+             reason + " | Move retained");
+        return;
+    }
+
+    const bool wasOpen = gateOpen();
+    pos[robot] = dest; // legal: move and apply tile effects immediately
+    q.pop_front();
+    std::string text = name + " moves to " + cellName(dest);
+
+    if (robot == Engineer) {
+        if (!wasOpen && gateOpen()) text += " | opens gate";
+        if (wasOpen && !gateOpen()) text += " | gate closes";
+    } else if (robot == Scout) {
+        if (dest == level.switchTile && !cartFrozen) {
+            cartFrozen = true;
+            text += " | switch freezes cart at " + cellName(cart);
+        }
+    } else {
+        if (dest == level.core && !hasCore) {
+            hasCore = true;
+            text += " | collects core";
+        }
+        if (dest == level.exit && hasCore) {
+            outcome = ReplayResult::Delivered;
+            text += " | delivers core - mission won";
+        }
+    }
+    note(text);
+}
+
 } // namespace relay

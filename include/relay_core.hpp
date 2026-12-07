@@ -1,9 +1,11 @@
 #pragma once
 // Core Relay game logic. Nothing here depends on raylib.
-// Task 1: board helpers, BFS routing, and route planning.
+// Task 1: board helpers, BFS routing, route planning.
+// Task 2: FIFO command queues and command execution.
 
 #include "relay_support.hpp"
 
+#include <deque>
 #include <optional>
 #include <string>
 #include <vector>
@@ -52,5 +54,42 @@ Cell plannedEnd(const Level& level, const Plans& plans, int robot);
 PlanResult appendRoute(const Level& level, Plans& plans, int robot, Cell destination);
 void appendWait(Plans& plans, int robot);
 void clearPlan(Plans& plans, int robot);
+
+// ---------------------------------------------------------------- Task 2 --
+struct BlockInfo {
+    bool blocked = false;
+    Cell dest{0, 0};
+    std::string reason;
+};
+
+class Simulation {
+public:
+    Simulation() = default;
+    explicit Simulation(const Level& initial) { load(initial); }
+
+    void load(const Level& initial);     // new level, tick 0
+    void reset();                        // initial state, tick 0, history cleared
+    void start(const Plans& plans);      // reset, then copy plans into FIFO queues
+    void actRobot(int robot);            // run the front of one robot's queue
+
+    bool gateOpen() const { return pos[Engineer] == level.plate; }
+    std::string nextCommandText(int robot) const;
+
+    Level level{};
+    Cell pos[robotCount]{};
+    Cell cart{0, 0};
+    bool cartFrozen = false;
+    bool hasCore = false;
+    int tick = 0;
+    ReplayResult outcome = ReplayResult::Running;
+    std::deque<Plans::Command> queue[robotCount];
+    BlockInfo blocked[robotCount];
+    std::vector<std::string> tickLines;
+    std::vector<std::string> history;
+
+private:
+    std::string blockReason(int robot, Cell dest) const;
+    void note(const std::string& text, bool keepInHistory = true);
+};
 
 } // namespace relay
