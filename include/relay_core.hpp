@@ -2,6 +2,7 @@
 // Core Relay game logic. Nothing here depends on raylib.
 // Task 1: board helpers, BFS routing, route planning.
 // Task 2: FIFO command queues and command execution.
+// Task 3: one simulation tick (stepTick) with cart, deadline and trace output.
 
 #include "relay_support.hpp"
 
@@ -70,7 +71,9 @@ public:
     void load(const Level& initial);     // new level, tick 0
     void reset();                        // initial state, tick 0, history cleared
     void start(const Plans& plans);      // reset, then copy plans into FIFO queues
+    ReplayResult stepTick();             // one tick: Engineer, Scout, Runner, cart
     void actRobot(int robot);            // run the front of one robot's queue
+    std::string summary() const;         // positions, gate, core, result
 
     bool gateOpen() const { return pos[Engineer] == level.plate; }
     std::string nextCommandText(int robot) const;
@@ -89,6 +92,7 @@ public:
 
 private:
     std::string blockReason(int robot, Cell dest) const;
+    void actCart();
     void note(const std::string& text, bool keepInHistory = true);
 };
 

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <queue>
 #include <cstdlib>
+#include <sstream>
 
 namespace relay {
 
@@ -243,6 +244,54 @@ void Simulation::actRobot(int robot) {
         }
     }
     note(text);
+}
+
+// ------------------------------------------------- Task 3: one tick -----
+void Simulation::actCart() {
+    if (cartFrozen) {
+        note("Cart stays at " + cellName(cart) + " (frozen)", false);
+        return;
+    }
+    const Cell target = (cart == level.cartParking) ? level.exit : level.cartParking;
+    for (int r = 0; r < robotCount; ++r) {
+        if (pos[r] == target) {
+            note("Cart stays at " + cellName(cart) + " | " + cellName(target) + " occupied by " +
+                 robotName(r));
+            return;
+        }
+    }
+    cart = target;
+    note("Cart moves to " + cellName(cart));
+}
+
+ReplayResult Simulation::stepTick() {
+    if (outcome != ReplayResult::Running) return outcome;
+    ++tick;
+    tickLines.clear();
+    for (auto& b : blocked) b = BlockInfo{};
+
+    actRobot(Engineer);
+    actRobot(Scout);
+    actRobot(Runner);
+    if (outcome == ReplayResult::Delivered) return outcome; // stop immediately
+    actCart();
+
+    if (tick >= tickLimit) {
+        outcome = ReplayResult::Failed;
+        note("Deadline reached - mission failed");
+    }
+    return outcome;
+}
+
+std::string Simulation::summary() const {
+    std::ostringstream out;
+    out << "Engineer " << cellName(pos[Engineer]) << ", Scout " << cellName(pos[Scout])
+        << ", Runner " << cellName(pos[Runner]) << ", Cart " << cellName(cart)
+        << (cartFrozen ? " (frozen)" : " (moving)") << " | Gate " << (gateOpen() ? "OPEN" : "CLOSED")
+        << " | Core " << (hasCore ? "carried" : "not collected") << " | Result "
+        << (outcome == ReplayResult::Running ? "Running"
+            : outcome == ReplayResult::Delivered ? "DELIVERED" : "FAILED");
+    return out.str();
 }
 
 } // namespace relay
