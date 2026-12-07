@@ -294,4 +294,45 @@ std::string Simulation::summary() const {
     return out.str();
 }
 
+// --------------------------------------------------------------- maze -----
+std::vector<std::string> carveMaze(std::mt19937& rng, MazeStats& stats) {
+    constexpr int N = 7;
+    std::vector<std::string> grid(N, std::string(N, '#'));
+    bool visited[N][N] = {};
+    stats = MazeStats{};
+
+    std::vector<Cell> stack;
+    grid[1][1] = '.';
+    visited[1][1] = true;
+    stats.roomsVisited = 1;
+    stack.push_back({1, 1});
+
+    while (!stack.empty()) {
+        Cell top = stack.back();
+        std::vector<int> options;
+        for (int d = 0; d < 4; ++d) {
+            int r = top.row + 2 * dRow[d], c = top.col + 2 * dCol[d];
+            if (r >= 1 && r <= N - 2 && c >= 1 && c <= N - 2 && !visited[r][c]) options.push_back(d);
+        }
+        if (options.empty()) {
+            stack.pop_back();
+            continue;
+        }
+        std::uniform_int_distribution<int> pick(0, static_cast<int>(options.size()) - 1);
+        int d = options[pick(rng)];
+        grid[top.row + dRow[d]][top.col + dCol[d]] = '.'; // intervening wall
+        Cell room{top.row + 2 * dRow[d], top.col + 2 * dCol[d]};
+        grid[room.row][room.col] = '.';
+        visited[room.row][room.col] = true;
+        ++stats.roomsVisited;
+        ++stats.passages;
+        stack.push_back(room);
+    }
+
+    Level probe{};
+    probe.terrain = grid;
+    stats.reachableFloor = static_cast<int>(reachableCells(probe, {1, 1}).size());
+    return grid;
+}
+
 } // namespace relay

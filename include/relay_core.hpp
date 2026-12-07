@@ -3,11 +3,13 @@
 // Task 1: board helpers, BFS routing, route planning.
 // Task 2: FIFO command queues and command execution.
 // Task 3: one simulation tick (stepTick) with cart, deadline and trace output.
+// Task 5: seeded 7 x 7 maze carved with an iterative randomized DFS.
 
 #include "relay_support.hpp"
 
 #include <deque>
 #include <optional>
+#include <random>
 #include <string>
 #include <vector>
 
@@ -95,5 +97,15 @@ private:
     void actCart();
     void note(const std::string& text, bool keepInHistory = true);
 };
+
+// ---------------------------------------------------------------- Task 5 --
+struct MazeStats {
+    int roomsVisited = 0;
+    int passages = 0;
+    int reachableFloor = 0;
+    bool ok() const { return roomsVisited == 9 && passages == 8 && reachableFloor == 17; }
+};
+// 7 x 7 maze carved with an iterative randomized DFS using the caller's RNG.
+std::vector<std::string> carveMaze(std::mt19937& rng, MazeStats& stats);
 
 } // namespace relay
