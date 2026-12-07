@@ -1,0 +1,170 @@
+==================== SUCCESSFUL PLAN ====================
+Engineer: B2 > Wait > Wait > A2 | Scout: B4 | Runner: B3 > C3 > D3 > E3
+
+Tick 1  (attempting E=B2 S=B4 R=B3)
+    Engineer moves to B2 | opens gate
+    Scout moves to B4 | switch freezes cart at E4
+    Runner moves to B3
+    Cart stays at E4 (frozen)
+    -> Engineer B2, Scout B4, Runner B3, Cart E4 (frozen) | Gate OPEN | Core not collected | Result Running
+Tick 2  (attempting E=Wait S=- R=C3)
+    Engineer waits at B2
+    Scout idle at B4
+    Runner moves to C3
+    Cart stays at E4 (frozen)
+    -> Engineer B2, Scout B4, Runner C3, Cart E4 (frozen) | Gate OPEN | Core not collected | Result Running
+Tick 3  (attempting E=Wait S=- R=D3)
+    Engineer waits at B2
+    Scout idle at B4
+    Runner moves to D3 | collects core
+    Cart stays at E4 (frozen)
+    -> Engineer B2, Scout B4, Runner D3, Cart E4 (frozen) | Gate OPEN | Core carried | Result Running
+Tick 4  (attempting E=A2 S=- R=E3)
+    Engineer moves to A2 | gate closes
+    Scout idle at B4
+    Runner moves to E3 | delivers core - mission won
+    -> Engineer A2, Scout B4, Runner E3, Cart E4 (frozen) | Gate CLOSED | Core carried | Result DELIVERED
+[PASS] Original successful plan
+         expected: delivered on tick 4
+         observed: delivered on tick 4
+
+==================== BROKEN PLAN (both Engineer waits removed) ====================
+Engineer: B2 > A2 | Scout: B4 | Runner: B3 > C3 > D3 > E3
+
+Tick 1  (attempting E=B2 S=B4 R=B3)
+    Engineer moves to B2 | opens gate
+    Scout moves to B4 | switch freezes cart at E4
+    Runner moves to B3
+    Cart stays at E4 (frozen)
+    -> Engineer B2, Scout B4, Runner B3, Cart E4 (frozen) | Gate OPEN | Core not collected | Result Running
+Tick 2  (attempting E=A2 S=- R=C3)
+    Engineer moves to A2 | gate closes
+    Scout idle at B4
+    Runner at B3 | C3 blocked by closed gate | Move retained
+    Cart stays at E4 (frozen)
+    -> Engineer A2, Scout B4, Runner B3, Cart E4 (frozen) | Gate CLOSED | Core not collected | Result Running
+Tick 3  (attempting E=- S=- R=C3)
+    Engineer idle at A2
+    Scout idle at B4
+    Runner at B3 | C3 blocked by closed gate | Move retained
+    Cart stays at E4 (frozen)
+    -> Engineer A2, Scout B4, Runner B3, Cart E4 (frozen) | Gate CLOSED | Core not collected | Result Running
+Tick 4  (attempting E=- S=- R=C3)
+    Engineer idle at A2
+    Scout idle at B4
+    Runner at B3 | C3 blocked by closed gate | Move retained
+    Cart stays at E4 (frozen)
+    -> Engineer A2, Scout B4, Runner B3, Cart E4 (frozen) | Gate CLOSED | Core not collected | Result Running
+Tick 5  (attempting E=- S=- R=C3)
+    Engineer idle at A2
+    Scout idle at B4
+    Runner at B3 | C3 blocked by closed gate | Move retained
+    Cart stays at E4 (frozen)
+    -> Engineer A2, Scout B4, Runner B3, Cart E4 (frozen) | Gate CLOSED | Core not collected | Result Running
+Tick 6  (attempting E=- S=- R=C3)
+    Engineer idle at A2
+    Scout idle at B4
+    Runner at B3 | C3 blocked by closed gate | Move retained
+    Cart stays at E4 (frozen)
+    -> Engineer A2, Scout B4, Runner B3, Cart E4 (frozen) | Gate CLOSED | Core not collected | Result Running
+Tick 7  (attempting E=- S=- R=C3)
+    Engineer idle at A2
+    Scout idle at B4
+    Runner at B3 | C3 blocked by closed gate | Move retained
+    Cart stays at E4 (frozen)
+    -> Engineer A2, Scout B4, Runner B3, Cart E4 (frozen) | Gate CLOSED | Core not collected | Result Running
+Tick 8  (attempting E=- S=- R=C3)
+    Engineer idle at A2
+    Scout idle at B4
+    Runner at B3 | C3 blocked by closed gate | Move retained
+    Cart stays at E4 (frozen)
+    -> Engineer A2, Scout B4, Runner B3, Cart E4 (frozen) | Gate CLOSED | Core not collected | Result Running
+Tick 9  (attempting E=- S=- R=C3)
+    Engineer idle at A2
+    Scout idle at B4
+    Runner at B3 | C3 blocked by closed gate | Move retained
+    Cart stays at E4 (frozen)
+    -> Engineer A2, Scout B4, Runner B3, Cart E4 (frozen) | Gate CLOSED | Core not collected | Result Running
+Tick 10  (attempting E=- S=- R=C3)
+    Engineer idle at A2
+    Scout idle at B4
+    Runner at B3 | C3 blocked by closed gate | Move retained
+    Cart stays at E4 (frozen)
+    -> Engineer A2, Scout B4, Runner B3, Cart E4 (frozen) | Gate CLOSED | Core not collected | Result Running
+Tick 11  (attempting E=- S=- R=C3)
+    Engineer idle at A2
+    Scout idle at B4
+    Runner at B3 | C3 blocked by closed gate | Move retained
+    Cart stays at E4 (frozen)
+    -> Engineer A2, Scout B4, Runner B3, Cart E4 (frozen) | Gate CLOSED | Core not collected | Result Running
+Tick 12  (attempting E=- S=- R=C3)
+    Engineer idle at A2
+    Scout idle at B4
+    Runner at B3 | C3 blocked by closed gate | Move retained
+    Cart stays at E4 (frozen)
+    Deadline reached - mission failed
+    -> Engineer A2, Scout B4, Runner B3, Cart E4 (frozen) | Gate CLOSED | Core not collected | Result FAILED
+
+First blocked tick: 2  -> Runner at B3 | C3 blocked by closed gate | Move retained
+Command still at the front of the Runner's queue: C3
+[PASS] Broken plan
+         expected: Runner blocked on tick 2, C3 stays at the front, mission fails
+         observed: failed at tick 12, Runner first blocked on tick 2, front C3
+
+==================== FEWEST ENGINEER WAITS ====================
+Engineer waits = 0 -> failed at tick 12, Runner first blocked on tick 2
+Engineer waits = 1 -> delivered on tick 4
+Engineer waits = 2 -> delivered on tick 4
+Engineer waits = 3 -> delivered on tick 4
+[PASS] Minimum waits
+         expected: 1
+         observed: 1
+
+Repaired plan (Engineer: B2 > Wait > A2):
+
+Tick 1  (attempting E=B2 S=B4 R=B3)
+    Engineer moves to B2 | opens gate
+    Scout moves to B4 | switch freezes cart at E4
+    Runner moves to B3
+    Cart stays at E4 (frozen)
+    -> Engineer B2, Scout B4, Runner B3, Cart E4 (frozen) | Gate OPEN | Core not collected | Result Running
+Tick 2  (attempting E=Wait S=- R=C3)
+    Engineer waits at B2
+    Scout idle at B4
+    Runner moves to C3
+    Cart stays at E4 (frozen)
+    -> Engineer B2, Scout B4, Runner C3, Cart E4 (frozen) | Gate OPEN | Core not collected | Result Running
+Tick 3  (attempting E=A2 S=- R=D3)
+    Engineer moves to A2 | gate closes
+    Scout idle at B4
+    Runner moves to D3 | collects core
+    Cart stays at E4 (frozen)
+    -> Engineer A2, Scout B4, Runner D3, Cart E4 (frozen) | Gate CLOSED | Core carried | Result Running
+Tick 4  (attempting E=- S=- R=E3)
+    Engineer idle at A2
+    Scout idle at B4
+    Runner moves to E3 | delivers core - mission won
+    -> Engineer A2, Scout B4, Runner E3, Cart E4 (frozen) | Gate CLOSED | Core carried | Result DELIVERED
+
+Why a shorter plan fails: the Runner reaches B3 on tick 1 and tries to enter the gate at C3 on tick 2.
+The gate is open only while the Engineer stands on the plate (B2). With no wait the Engineer leaves on
+tick 2, and the Engineer acts before the Runner, so the gate is already closed when the Runner moves.
+The Runner is blocked, C3 stays at the front of its queue, and it retries forever because the Engineer's
+queue is empty and nobody ever reopens the gate. One wait keeps the Engineer on the plate through tick 2
+so the Runner gets inside the gate; a robot already inside a closed gate may leave, so tick 3 is fine.
+
+==================== ADDITIONAL CHECKS (start from the original plan) ====================
+[PASS] Clear the Scout plan
+         expected: cart blocks E3 on tick 4; Runner retries and wins on tick 5
+         observed: delivered on tick 5, Runner first blocked on tick 4
+[PASS] Delay the Scout by one tick
+         expected: switch freezes the cart on E3; Runner cannot deliver before the deadline
+         observed: failed at tick 12, Runner first blocked on tick 4
+[PASS] Append waypoint C2
+         expected: wall destination rejected; existing commands intact
+         observed: rejected (C2 is a wall - plan unchanged), Runner commands 4
+[PASS] Reset and repeat
+         expected: both runs produce the same sequence of events and outcome
+         observed: identical (9 events each)
+
+TASK 4 CHECKS PASSED
